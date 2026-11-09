@@ -373,15 +373,9 @@ function copiarDatosPedido(order) {
   return datos
 }
 
-// Cobro dividido desde el admin: la primera persona usa la orden existente y
-// cada una de las demás recibe una orden nueva, cerrada y cobrada. Así cada
-// persona puede tener su propio tiquete o factura.
-async function cobrarDivididoEnOrdenes(order, datosPago) {
-  const [primera, ...resto] = datosPago.payments
-  const grupoId = `cobro_${Date.now()}`
-  const base = copiarDatosPedido(order)
-
-  const armar = (pago, numero) => ({
+// Arma una orden cerrada y cobrada para una persona.
+function ordenCobradaPersona(base, pago, numero, grupoId) {
+  return {
     ...base,
     clientName: `${base.clientName || 'Pedido'} · ${pago.persona}`,
     status: 'delivered',
@@ -404,14 +398,37 @@ async function cobrarDivididoEnOrdenes(order, datosPago) {
     }],
     updatedAt: serverTimestamp(),
     closedAt: serverTimestamp(),
-  })
+  }
+}
 
-  await writeAndContinue(updateDoc(doc(db, 'orders', order.id), armar(primera, 0)))
-
+// Cobro completo dividido: la primera persona usa la orden existente y cada
+// una de las demás recibe una orden nueva, cerrada y cobrada.
+async function cobrarDivididoEnOrdenes(order, datosPago) {
+  const [primera, ...resto] = datosPago.payments
+  const grupoId = `cobro_${Date.now()}`
+  const base = copiarDatosPedido(order)
+  await writeAndContinue(updateDoc(doc(db, 'orders', order.id), ordenCobradaPersona(base, primera, 0, grupoId)))
   for (let i = 0; i < resto.length; i++) {
     const ref = doc(collection(db, 'orders'))
-    await writeAndContinue(setDoc(ref, { ...armar(resto[i], i + 1), createdAt: serverTimestamp() }))
+    await writeAndContinue(setDoc(ref, { ...ordenCobradaPersona(base, resto[i], i + 1, grupoId), createdAt: serverTimestamp() }))
   }
+}
+
+// Cobro parcial: cobra a las personas que pagan ahora (cada una con su orden
+// cerrada) y deja la orden original abierta solo con lo que falta por cobrar.
+async function cobrarParcialDividido(order, datosPago) {
+  const grupoId = `cobro_${Date.now()}`
+  const base = copiarDatosPedido(order)
+  for (let i = 0; i < datosPago.payments.length; i++) {
+    const ref = doc(collection(db, 'orders'))
+    await writeAndContinue(setDoc(ref, { ...ordenCobradaPersona(base, datosPago.payments[i], i + 1, grupoId), createdAt: serverTimestamp() }))
+  }
+  await writeAndContinue(updateDoc(doc(db, 'orders', order.id), {
+    items: datosPago.pendientes.items,
+    total: datosPago.pendientes.total,
+    stockDescontado: true,
+    updatedAt: serverTimestamp(),
+  }))
 }
 
 export default function OrdersTable({ onConnectionChange, isAdmin }) {
@@ -600,7 +617,10 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
       const { envioExpress, ...restoDatosPago } = datosPago
       const dividido = restoDatosPago.splitPayment && Array.isArray(restoDatosPago.payments) && restoDatosPago.payments.length > 1
 
-      if (dividido) {
+      if (restoDatosPago.pendientes) {
+        // Cobro parcial: la orden sigue abierta con lo que falta por cobrar.
+        await cobrarParcialDividido(order, restoDatosPago)
+      } else if (dividido) {
         // El cargo express ya va dentro de los items de cada persona.
         await cobrarDivididoEnOrdenes(order, restoDatosPago)
       } else {
@@ -1176,7 +1196,21 @@ function CobroModal({ order, onCancel, onConfirm }) {
       })
       .filter((p) => p.monto > 0)
 
-    onConfirm({ paymentMethod: 'dividido', splitPayment: true, payments, envioExpress: expressFee || null })
+    // Personas que no pagan ahora: sus platos quedan en la orden original.
+    const quedan = personas.filter((p) => !personasAPagar.has(p.id))
+    const pendientes = quedan.length > 0
+      ? {
+          items: items
+            .map((it) => {
+              const qty = getAssignments(it.nombre, it.qty).filter((pid) => quedan.some((q) => q.id === pid)).length
+              return qty > 0 ? { nombre: it.nombre, precio: it.precio, qty } : null
+            })
+            .filter(Boolean),
+          total: quedan.reduce((sum, q) => sum + personaTotal(q.id), 0),
+        }
+      : null
+
+    onConfirm({ paymentMethod: 'dividido', splitPayment: true, payments, envioExpress: expressFee || null, pendientes })
   }
 
   const handleConfirmMixto = () => {
