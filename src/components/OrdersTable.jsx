@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
 import { db, writeAndContinue } from '../firebase'
 import { asegurarNumeroPedido, formatNumeroPedido } from '../lib/pedidoNumero'
 
@@ -350,6 +350,70 @@ async function printReceipt(order) {
   }
 }
 
+// Campos del pedido original que NO se copian a la orden nueva de cada persona:
+// son del pedido, del pago, del inventario o de la facturación (esos se
+// manejan aparte por orden).
+const CAMPOS_NO_COPIABLES = new Set([
+  'id', 'items', 'total', 'payments', 'splitPayment', 'mixedPayment', 'montos',
+  'paymentMethod', 'envioExpress', 'status', 'mesaAbierta', 'rondas', 'notes',
+  'createdAt', 'updatedAt', 'closedAt', 'stockDescontado', 'puntosSumados',
+  'grupoCobro', 'numeroPedido',
+])
+
+// Campos de facturación o comprobante (factura*, clave, xml, comprobante…).
+const esCampoDeFactura = (campo) => /^factura|clave|comprobante|xml/i.test(campo)
+
+function copiarDatosPedido(order) {
+  const datos = {}
+  Object.entries(order).forEach(([campo, valor]) => {
+    if (valor === undefined) return
+    if (CAMPOS_NO_COPIABLES.has(campo) || esCampoDeFactura(campo)) return
+    datos[campo] = valor
+  })
+  return datos
+}
+
+// Cobro dividido desde el admin: la primera persona usa la orden existente y
+// cada una de las demás recibe una orden nueva, cerrada y cobrada. Así cada
+// persona puede tener su propio tiquete o factura.
+async function cobrarDivididoEnOrdenes(order, datosPago) {
+  const [primera, ...resto] = datosPago.payments
+  const grupoId = `cobro_${Date.now()}`
+  const base = copiarDatosPedido(order)
+
+  const armar = (pago, numero) => ({
+    ...base,
+    clientName: `${base.clientName || 'Pedido'} · ${pago.persona}`,
+    status: 'delivered',
+    mesaAbierta: false,
+    paymentMethod: pago.metodo,
+    total: pago.monto,
+    items: pago.items,
+    splitPayment: false,
+    payments: null,
+    grupoCobro: grupoId,
+    stockDescontado: true,
+    rondas: [{
+      id: `r${Date.now()}_${numero}`,
+      items: pago.items,
+      comidaLista: true,
+      bebidaLista: true,
+      comidaIniciada: true,
+      bebidaIniciada: true,
+      creadaEn: Date.now(),
+    }],
+    updatedAt: serverTimestamp(),
+    closedAt: serverTimestamp(),
+  })
+
+  await writeAndContinue(updateDoc(doc(db, 'orders', order.id), armar(primera, 0)))
+
+  for (let i = 0; i < resto.length; i++) {
+    const ref = doc(collection(db, 'orders'))
+    await writeAndContinue(setDoc(ref, { ...armar(resto[i], i + 1), createdAt: serverTimestamp() }))
+  }
+}
+
 export default function OrdersTable({ onConnectionChange, isAdmin }) {
   const [orders, setOrders] = useState([])
   const [menuItems, setMenuItems] = useState([])
@@ -534,17 +598,24 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
         avisos = await descontarInventario(order)
       }
       const { envioExpress, ...restoDatosPago } = datosPago
-      await writeAndContinue(
-        updateDoc(doc(db, 'orders', order.id), {
-          status: 'delivered',
-          ...restoDatosPago,
-          ...(debeDescontar ? { stockDescontado: true } : {}),
-          ...(envioExpress ? { envioExpress, total: order.total + envioExpress } : {}),
-          // Si el pedido tenía un cupo asignado en el plano de Salón, lo
-          // liberamos al cobrarlo para que desaparezca del plano.
-          mesaAbierta: false,
-        })
-      )
+      const dividido = restoDatosPago.splitPayment && Array.isArray(restoDatosPago.payments) && restoDatosPago.payments.length > 1
+
+      if (dividido) {
+        // El cargo express ya va dentro de los items de cada persona.
+        await cobrarDivididoEnOrdenes(order, restoDatosPago)
+      } else {
+        await writeAndContinue(
+          updateDoc(doc(db, 'orders', order.id), {
+            status: 'delivered',
+            ...restoDatosPago,
+            ...(debeDescontar ? { stockDescontado: true } : {}),
+            ...(envioExpress ? { envioExpress, total: order.total + envioExpress } : {}),
+            // Si el pedido tenía un cupo asignado en el plano de Salón, lo
+            // liberamos al cobrarlo para que desaparezca del plano.
+            mesaAbierta: false,
+          })
+        )
+      }
       if (avisos.length > 0) {
         alert('⚠️ Pocas existencias tras este pedido:\n' + avisos.join('\n'))
       }
