@@ -357,7 +357,7 @@ const CAMPOS_NO_COPIABLES = new Set([
   'id', 'items', 'total', 'payments', 'splitPayment', 'mixedPayment', 'montos',
   'paymentMethod', 'envioExpress', 'status', 'mesaAbierta', 'rondas', 'notes',
   'createdAt', 'updatedAt', 'closedAt', 'stockDescontado', 'puntosSumados',
-  'grupoCobro', 'numeroPedido',
+  'grupoCobro', 'numeroPedido', 'cierreId', 'solicitudEliminacion',
 ])
 
 // Campos de facturación o comprobante (factura*, clave, xml, comprobante…).
