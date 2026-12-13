@@ -1102,16 +1102,16 @@ function CobroModal({ order, onCancel, onConfirm }) {
   const faltanteMixto = totalACobrar - sumaMixta
 
   // El cargo express se reparte solo entre las personas que pagan ahora.
-  const feeShare = personasAPagar.size > 0 ? Math.round(expressFee / personasAPagar.size) : 0
+  const feeShareDe = (pagan) => (pagan.size > 0 ? Math.round(expressFee / pagan.size) : 0)
 
-  const personaTotal = (personaId) => {
+  const personaTotal = (personaId, pagan = personasAPagar) => {
     let total = 0
     items.forEach((it) => {
       getAssignments(it.nombre, it.qty).forEach((pid) => {
         if (pid === personaId) total += it.precio
       })
     })
-    if (expressFee > 0 && personasAPagar.has(personaId)) total += feeShare
+    if (expressFee > 0 && pagan.has(personaId)) total += feeShareDe(pagan)
     return total
   }
 
@@ -1173,17 +1173,27 @@ function CobroModal({ order, onCancel, onConfirm }) {
     .filter((p) => personasAPagar.has(p.id))
     .reduce((sum, p) => sum + personaTotal(p.id), 0)
 
-  const handleConfirmDividir = () => {
-    if (restantes > 0) return
-    if (personasAPagar.size === 0) {
+  // "soloId": cobra únicamente a esa persona (las demás quedan pendientes en
+  // la mesa). Sin "soloId" se cobra a todas las marcadas en "pagan ahora".
+  const handleConfirmDividir = (soloId) => {
+    const pagan = soloId != null ? new Set([soloId]) : personasAPagar
+    const feeShare = feeShareDe(pagan)
+    if (pagan.size === 0) {
       alert('Seleccioná al menos una persona para cobrar')
+      return
+    }
+    const totalAhora = personas
+      .filter((p) => pagan.has(p.id))
+      .reduce((sum, p) => sum + personaTotal(p.id, pagan), 0)
+    if (totalAhora <= 0) {
+      alert('La persona que va a pagar no tiene platos asignados')
       return
     }
 
     const payments = personas
-      .filter((p) => personasAPagar.has(p.id))
+      .filter((p) => pagan.has(p.id))
       .map((p) => {
-        const monto = personaTotal(p.id)
+        const monto = personaTotal(p.id, pagan)
         const itemsPersona = items
           .map((it) => {
             const qty = getAssignments(it.nombre, it.qty).filter((pid) => pid === p.id).length
@@ -1196,17 +1206,18 @@ function CobroModal({ order, onCancel, onConfirm }) {
       })
       .filter((p) => p.monto > 0)
 
-    // Personas que no pagan ahora: sus platos quedan en la orden original.
-    const quedan = personas.filter((p) => !personasAPagar.has(p.id))
-    const pendientes = quedan.length > 0
+    // Lo que no se cobra ahora queda en la orden original: los platos de las
+    // personas que no pagan y también los que todavía no se asignaron a nadie.
+    const pendientesItems = items
+      .map((it) => {
+        const qty = getAssignments(it.nombre, it.qty).filter((pid) => pid === null || !pagan.has(pid)).length
+        return qty > 0 ? { nombre: it.nombre, precio: it.precio, qty } : null
+      })
+      .filter(Boolean)
+    const pendientes = pendientesItems.length > 0
       ? {
-          items: items
-            .map((it) => {
-              const qty = getAssignments(it.nombre, it.qty).filter((pid) => quedan.some((q) => q.id === pid)).length
-              return qty > 0 ? { nombre: it.nombre, precio: it.precio, qty } : null
-            })
-            .filter(Boolean),
-          total: quedan.reduce((sum, q) => sum + personaTotal(q.id), 0),
+          items: pendientesItems,
+          total: pendientesItems.reduce((sum, it) => sum + it.precio * it.qty, 0),
         }
       : null
 
@@ -1417,7 +1428,7 @@ function CobroModal({ order, onCancel, onConfirm }) {
 
             {restantes > 0 && (
               <p className="split-warning">
-                ⚠️ Faltan {restantes} unidad{restantes === 1 ? '' : 'es'} por asignar
+                ⚠️ {restantes} unidad{restantes === 1 ? '' : 'es'} sin asignar: quedan pendientes en la mesa
               </p>
             )}
 
@@ -1475,6 +1486,15 @@ function CobroModal({ order, onCancel, onConfirm }) {
                       </button>
                     ))}
                   </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ width: '100%', marginTop: 8 }}
+                    disabled={personaTotal(p.id, new Set([p.id])) <= 0}
+                    onClick={() => handleConfirmDividir(p.id)}
+                  >
+                    Cobrar solo a Persona {idx + 1} · {formatColones(personaTotal(p.id, new Set([p.id])))}
+                  </button>
                 </div>
               ))}
             </div>
@@ -1483,8 +1503,8 @@ function CobroModal({ order, onCancel, onConfirm }) {
               <button type="button" className="btn-secondary" onClick={onCancel}>
                 Cancelar
               </button>
-              <button type="button" className="btn-primary" disabled={restantes > 0} onClick={handleConfirmDividir}>
-                Cobrar {formatColones(totalAPagarAhora)}
+              <button type="button" className="btn-primary" disabled={totalAPagarAhora <= 0} onClick={() => handleConfirmDividir()}>
+                Cobrar a todos los marcados {formatColones(totalAPagarAhora)}
               </button>
             </div>
           </>
