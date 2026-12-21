@@ -12,10 +12,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@dojocoding/hacienda-sdk": "latest",
+    "@dojocoding/hacienda-sdk": "0.16.3",
     "firebase": "^10.14.1",
     "firebase-admin": "latest",
     "google-auth-library": "latest",
+    "node-forge": "^1.4.5",
     "nodemailer": "^6.9.15",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
