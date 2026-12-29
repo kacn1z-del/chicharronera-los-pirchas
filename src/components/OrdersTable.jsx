@@ -539,6 +539,9 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
       const order = orders.find((o) => o.id === orderId)
       // Solo se descuenta inventario la primera vez que un pedido pasa a
       // "Entregado" — así evitamos restar dos veces si se toca el botón otra vez.
+      // Cancelar libera la mesa. "Entregado" libera los cupos de llevar y express;
+      // una mesa del salón sigue ocupada hasta que se cobre.
+      const liberaCupo = newStatus === 'cancelled' || (newStatus === 'delivered' && order?.tipo !== 'salon')
       const debeDescontar = newStatus === 'delivered' && order?.status !== 'delivered' && !order?.stockDescontado
       let avisos = []
       if (debeDescontar) {
@@ -547,6 +550,7 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
       await writeAndContinue(
         updateDoc(doc(db, 'orders', orderId), {
           status: newStatus,
+          ...(liberaCupo ? { mesaAbierta: false } : {}),
           ...(debeDescontar ? { stockDescontado: true } : {}),
         })
       )

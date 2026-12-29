@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { collection, doc, onSnapshot, orderBy, query, updateDoc } from 'firebase/firestore'
+import { collection, onSnapshot, orderBy, query } from 'firebase/firestore'
 import { db } from '../firebase'
+import { actualizarPedido } from '../lib/actualizarPedido'
 import { asegurarNumeroPedido, formatNumeroPedido } from '../lib/pedidoNumero'
 import { esCategoriaBebida, normalizarTexto } from '../lib/categoriasBebida'
 
@@ -148,8 +149,10 @@ export default function BebidasView({ nombre, onLogout }) {
   const empezar = async (order, ronda) => {
     setBusyId(ronda.id)
     try {
-      const rondas = rondasDe(order).map((r) => (r.id === ronda.id ? { ...r, bebidaIniciada: true } : r))
-      await updateDoc(doc(db, 'orders', order.id), { rondas, status: 'preparing' })
+      await actualizarPedido(order, (actual, tx, ref) => {
+        const rondas = rondasDe(actual).map((r) => (r.id === ronda.id ? { ...r, bebidaIniciada: true } : r))
+        tx.update(ref, { rondas, status: 'preparing' })
+      })
     } catch (err) {
       alert('No se pudo actualizar: ' + err.message)
     } finally {
@@ -160,18 +163,20 @@ export default function BebidasView({ nombre, onLogout }) {
   const marcarPreparado = async (order, ronda) => {
     setBusyId(ronda.id)
     try {
-      const rondas = rondasDe(order).map((r) =>
-        r.id === ronda.id ? { ...r, bebidaLista: true } : r
-      )
-      const todoListo = rondas.every((r) => {
-        const tieneComida = r.items.some((i) => !esBebidaItem(i, nombresBebida))
-        const tieneBebida = r.items.some((i) => esBebidaItem(i, nombresBebida))
-        return (!tieneComida || r.comidaLista) && (!tieneBebida || r.bebidaLista)
+      await actualizarPedido(order, (actual, tx, ref) => {
+        const rondas = rondasDe(actual).map((r) =>
+          r.id === ronda.id ? { ...r, bebidaLista: true } : r
+        )
+        const todoListo = rondas.every((r) => {
+          const tieneComida = r.items.some((i) => !esBebidaItem(i, nombresBebida))
+          const tieneBebida = r.items.some((i) => esBebidaItem(i, nombresBebida))
+          return (!tieneComida || r.comidaLista) && (!tieneBebida || r.bebidaLista)
+        })
+        const payload = { rondas }
+        if (!Array.isArray(actual.rondas) || actual.rondas.length === 0) payload.bebidaLista = true
+        if (todoListo) payload.status = 'listo'
+        tx.update(ref, payload)
       })
-      const payload = { rondas }
-      if (!Array.isArray(order.rondas) || order.rondas.length === 0) payload.bebidaLista = true
-      if (todoListo) payload.status = 'listo'
-      await updateDoc(doc(db, 'orders', order.id), payload)
     } catch (err) {
       alert('No se pudo actualizar: ' + err.message)
     } finally {

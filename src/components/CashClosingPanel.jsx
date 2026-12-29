@@ -201,6 +201,14 @@ function PedidosDesglose({ pedidos, scopeKey, expanded, onToggle }) {
   )
 }
 
+// Una cuenta que sigue abierta todavía no se ha cobrado: no entra al cierre y
+// queda para el siguiente. Los pedidos de llevar y express marcados "Entregado"
+// sí cuentan, aunque su cupo haya quedado abierto (así quedaban antes).
+function faltaCobrar(order) {
+  if (!order.mesaAbierta) return false
+  return !(order.status === 'delivered' && order.tipo !== 'salon')
+}
+
 export default function CashClosingPanel() {
   const [orders, setOrders] = useState([])
   const [cierres, setCierres] = useState([])
@@ -236,7 +244,7 @@ export default function CashClosingPanel() {
   }, [])
 
   const pendientes = useMemo(
-    () => orders.filter((o) => !o.cierreId && o.status !== 'cancelled'),
+    () => orders.filter((o) => !o.cierreId && o.status !== 'cancelled' && !faltaCobrar(o)),
     [orders]
   )
 
