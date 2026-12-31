@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { collection, onSnapshot } from 'firebase/firestore'
+import { collection, getCountFromServer } from 'firebase/firestore'
 import { db } from './firebase'
 import { useAuth } from './hooks/useAuth'
 import useNewOrderSound from './hooks/useNewOrderSound'
@@ -29,12 +29,10 @@ import './App.css'
 function useCollectionCount(name) {
   const [count, setCount] = useState(null)
   useEffect(() => {
-    const unsub = onSnapshot(
-      collection(db, name),
-      (snapshot) => setCount(snapshot.size),
-      () => setCount(null)
-    )
-    return () => unsub()
+    // Cuenta en el servidor: no descarga (ni gasta lecturas de) cada documento.
+    getCountFromServer(collection(db, name))
+      .then((res) => setCount(res.data().count))
+      .catch(() => setCount(null))
   }, [name])
   return count
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
+import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore'
 import { db, writeAndContinue } from '../firebase'
+import { pedidosDeLosUltimosDias } from '../lib/consultas'
 import { asegurarNumeroPedido, formatNumeroPedido } from '../lib/pedidoNumero'
 
 const STATUS_LABELS = {
@@ -443,6 +444,8 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
   const [facturaModalOrder, setFacturaModalOrder] = useState(null)
   const [cobroOrder, setCobroOrder] = useState(null)
   // Meses y días abiertos. Si son null, se abren solo el mes y el día más recientes.
+  // Cuántos días de historial se muestran; se amplía con el botón de abajo.
+  const [dias, setDias] = useState(7)
   const [openMonths, setOpenMonths] = useState(null)
   const [openDays, setOpenDays] = useState(null)
 
@@ -463,7 +466,7 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
   const toggleDay = (key) => setOpenDays((prev) => alternarClave(prev, primerDia, key))
 
   useEffect(() => {
-    const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+    const q = pedidosDeLosUltimosDias(dias)
     const unsub = onSnapshot(
       q,
       (snapshot) => {
@@ -479,7 +482,7 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
       }
     )
     return () => unsub()
-  }, [onConnectionChange])
+  }, [onConnectionChange, dias])
 
   // Se usan para saber qué descontar del inventario cuando se entrega un pedido.
   useEffect(() => {
@@ -539,9 +542,9 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
       const order = orders.find((o) => o.id === orderId)
       // Solo se descuenta inventario la primera vez que un pedido pasa a
       // "Entregado" — así evitamos restar dos veces si se toca el botón otra vez.
-      // Cancelar libera la mesa. "Entregado" libera los cupos de llevar y express;
-      // una mesa del salón sigue ocupada hasta que se cobre.
-      const liberaCupo = newStatus === 'cancelled' || (newStatus === 'delivered' && order?.tipo !== 'salon')
+      // Cancelar libera la mesa. "Entregado" libera los cupos de llevar y express
+      // que ya tienen método de pago; lo demás sigue abierto hasta que se cobre.
+      const liberaCupo = newStatus === 'cancelled' || (newStatus === 'delivered' && order?.tipo !== 'salon' && !!order?.paymentMethod)
       const debeDescontar = newStatus === 'delivered' && order?.status !== 'delivered' && !order?.stockDescontado
       let avisos = []
       if (debeDescontar) {
@@ -880,6 +883,9 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
           En cuanto se cree un documento en la colección <span className="mono">orders</span>, va a aparecer
           aquí automáticamente.
         </p>
+        <button type="button" className="btn-secondary" style={{ marginTop: '10px' }} onClick={() => setDias((d) => d + 30)}>
+          Ver pedidos más viejos (ahora: últimos {dias} días)
+        </button>
       </div>
     )
   }
@@ -953,6 +959,10 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
           )
         })}
       </ul>
+
+      <button type="button" className="btn-secondary" style={{ marginTop: '10px' }} onClick={() => setDias((d) => d + 30)}>
+        Ver pedidos más viejos (ahora: últimos {dias} días)
+      </button>
 
       {facturaModalOrder && (
         <FacturaModal

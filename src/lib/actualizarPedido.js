@@ -14,10 +14,19 @@ export async function actualizarPedido(pedidoLocal, cambiar) {
     cambiar(pedidoLocal, batch, ref)
     return writeAndContinue(batch.commit())
   }
-  await runTransaction(db, async (tx) => {
-    const snap = await tx.get(ref)
-    if (!snap.exists()) throw new Error('Este pedido ya no existe')
-    cambiar({ id: snap.id, ...snap.data() }, tx, ref)
-  })
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref)
+      if (!snap.exists()) throw new Error('Este pedido ya no existe')
+      cambiar({ id: snap.id, ...snap.data() }, tx, ref)
+    })
+  } catch (err) {
+    // El servidor no deja leer (cuota agotada o mala señal): se guarda a partir
+    // de la copia local, para no detener la cocina.
+    if (!['resource-exhausted', 'unavailable', 'deadline-exceeded'].includes(err.code)) throw err
+    const batch = writeBatch(db)
+    cambiar(pedidoLocal, batch, ref)
+    return writeAndContinue(batch.commit())
+  }
   return { queued: false }
 }

@@ -3,12 +3,14 @@ import {
   collection,
   doc,
   onSnapshot,
+  limit,
   orderBy,
   query,
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore'
 import { db } from '../firebase'
+import { pedidosDeLosUltimosDias } from '../lib/consultas'
 import { orderOrigen } from './OrdersTable'
 
 const ORIGEN_LABELS = {
@@ -20,6 +22,7 @@ const ORIGEN_LABELS = {
 const PAYMENT_LABELS = {
   efectivo: 'Efectivo',
   sinpe: 'SINPE',
+  sin_metodo: '⚠️ Sin método de pago',
   tarjeta: 'Tarjeta',
   dividido: 'Dividido',
   mixto: 'Mixto',
@@ -60,7 +63,8 @@ function addToPaymentTotals(totals, order) {
     })
     return
   }
-  const metodo = order.paymentMethod || 'efectivo'
+  // Sin método no se adivina: se muestra aparte para que lo revisen.
+  const metodo = order.paymentMethod || 'sin_metodo'
   totals[metodo] = (totals[metodo] || 0) + Number(order.total || 0)
 }
 
@@ -104,7 +108,7 @@ function buildPedidoDetalle(order) {
       .map(([metodo, monto]) => ({ persona: 'Pago mixto', metodo, monto: Number(monto) }))
   }
 
-  let metodo = order.paymentMethod || 'efectivo'
+  let metodo = order.paymentMethod || 'sin_metodo'
   if (order.splitPayment) metodo = 'dividido'
   else if (order.mixedPayment) metodo = 'mixto'
 
@@ -205,8 +209,10 @@ function PedidosDesglose({ pedidos, scopeKey, expanded, onToggle }) {
 // queda para el siguiente. Los pedidos de llevar y express marcados "Entregado"
 // sí cuentan, aunque su cupo haya quedado abierto (así quedaban antes).
 function faltaCobrar(order) {
+  // Un pedido web que nadie ha aprobado todavía no es una venta.
+  if (order.status === 'pending_approval') return true
   if (!order.mesaAbierta) return false
-  return !(order.status === 'delivered' && order.tipo !== 'salon')
+  return !(order.status === 'delivered' && order.tipo !== 'salon' && order.paymentMethod)
 }
 
 export default function CashClosingPanel() {
@@ -221,7 +227,7 @@ export default function CashClosingPanel() {
 
   useEffect(() => {
     const unsub = onSnapshot(
-      collection(db, 'orders'),
+      pedidosDeLosUltimosDias(15),
       (snap) => {
         setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
         setLoading(false)
@@ -236,7 +242,7 @@ export default function CashClosingPanel() {
 
   useEffect(() => {
     const unsub = onSnapshot(
-      query(collection(db, 'cierresCaja'), orderBy('createdAt', 'desc')),
+      query(collection(db, 'cierresCaja'), orderBy('createdAt', 'desc'), limit(60)),
       (snap) => setCierres(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => {}
     )

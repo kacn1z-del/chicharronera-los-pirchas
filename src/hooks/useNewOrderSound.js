@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore'
-import { db } from '../firebase'
+import { onSnapshot } from 'firebase/firestore'
+import { pedidosDesde } from '../lib/consultas'
 
 // Reproduce un "ding" con la Web Audio API — no depende de ningún archivo de
 // audio, así que no hay que subir ni cargar ningún .mp3/.wav.
@@ -74,7 +74,7 @@ export default function useNewOrderSound(enabled) {
     window.addEventListener('click', unlock, { once: true })
 
     isFirstSnapshot.current = true
-    const q = query(collection(db, 'orders'), orderBy('createdAt', 'desc'))
+    const q = pedidosDesde(new Date())
     const unsub = onSnapshot(q, (snapshot) => {
       if (isFirstSnapshot.current) {
         isFirstSnapshot.current = false

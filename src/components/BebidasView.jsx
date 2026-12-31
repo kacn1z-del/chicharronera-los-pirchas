@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore'
+import { collection, onSnapshot } from 'firebase/firestore'
 import { db } from '../firebase'
+import { pedidosPorPreparar } from '../lib/consultas'
 import { actualizarPedido } from '../lib/actualizarPedido'
 import { asegurarNumeroPedido, formatNumeroPedido } from '../lib/pedidoNumero'
 import { esCategoriaBebida, normalizarTexto } from '../lib/categoriasBebida'
@@ -107,7 +108,8 @@ export default function BebidasView({ nombre, onLogout }) {
   }, [])
 
   useEffect(() => {
-    const q = query(collection(db, 'orders'), orderBy('createdAt', 'asc'))
+    // (el orden lo da la lista de tarjetas, más abajo).
+    const q = pedidosPorPreparar()
     const unsub = onSnapshot(
       q,
       (snap) => {
