@@ -10,10 +10,13 @@ const NAV_ITEMS = [
   { id: 'inventario', label: 'Inventario', icon: '📦' },
 ]
 
-const ADMIN_ONLY_NAV_ITEM = { id: 'equipo', label: 'Equipo', icon: '🔑' }
+const ADMIN_ONLY_NAV_ITEMS = [
+  { id: 'estadisticas', label: 'Estadísticas', icon: '📊' },
+  { id: 'equipo', label: 'Equipo', icon: '🔑' },
+]
 
 export default function Sidebar({ active, onNavigate, isAdmin, nombre, onLogout }) {
-  const items = isAdmin ? [...NAV_ITEMS, ADMIN_ONLY_NAV_ITEM] : NAV_ITEMS
+  const items = isAdmin ? [...NAV_ITEMS, ...ADMIN_ONLY_NAV_ITEMS] : NAV_ITEMS
 
   return (
     <aside className="sidebar">

@@ -227,7 +227,7 @@ export default function CashClosingPanel() {
 
   useEffect(() => {
     const unsub = onSnapshot(
-      pedidosDeLosUltimosDias(15),
+      pedidosDeLosUltimosDias(10),
       (snap) => {
         setOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
         setLoading(false)
@@ -242,7 +242,7 @@ export default function CashClosingPanel() {
 
   useEffect(() => {
     const unsub = onSnapshot(
-      query(collection(db, 'cierresCaja'), orderBy('createdAt', 'desc'), limit(60)),
+      query(collection(db, 'cierresCaja'), orderBy('createdAt', 'desc'), limit(15)),
       (snap) => setCierres(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => {}
     )

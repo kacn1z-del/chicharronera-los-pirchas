@@ -713,7 +713,14 @@ export default function OrdersTable({ onConnectionChange, isAdmin }) {
     const linkFactura = whatsappFacturaLink(order)
     return (
       <tr key={order.id}>
-        <td data-label="Cliente">{order.clientName || order.clientId || '—'}</td>
+        <td data-label="Cliente">
+          {order.clientName || order.clientId || '—'}
+          {order.aparatoTipo && (
+            <div className="order-sub mono">
+              Web: {order.aparatoTipo} {order.aparatoId?.slice(0, 8)}
+            </div>
+          )}
+        </td>
         <td data-label="Pagos" style={{ fontSize: '11px' }}>
           {paymentBreakdown(order)}
           {order.numeroPedido && <div className="order-sub mono">{formatNumeroPedido(order.numeroPedido)}</div>}

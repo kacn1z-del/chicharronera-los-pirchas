@@ -20,6 +20,7 @@ import FloorPlanPanel from './components/FloorPlanPanel'
 import CashClosingPanel from './components/CashClosingPanel'
 import TopProductsChart from './components/TopProductsChart'
 import PhoneOrderPanel from './components/PhoneOrderPanel'
+import EstadisticasPanel from './components/EstadisticasPanel'
 import StaffPanel from './components/StaffPanel'
 import CocinaView from './components/CocinaView'
 import BebidasView from './components/BebidasView'
@@ -97,7 +98,7 @@ export default function App() {
     )
   }
 
-  const activeSection = section === 'equipo' && !isAdmin ? 'resumen' : section
+  const activeSection = (section === 'equipo' || section === 'estadisticas') && !isAdmin ? 'resumen' : section
 
   return (
     <div className="app-shell">
@@ -236,6 +237,8 @@ export default function App() {
               <InventoryPanel isAdmin={isAdmin} />
             </section>
           )}
+
+          {activeSection === 'estadisticas' && isAdmin && <EstadisticasPanel />}
 
           {activeSection === 'equipo' && isAdmin && (
             <section className="section-block">
